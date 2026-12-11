@@ -42,7 +42,7 @@ class DownloadFileTest extends TestCase
         $user = User::factory()->create();
         $file = $this->makeFileFor($user);
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->get("/api/v1/files/{$file->id}/download")
             ->assertOk();
     }
@@ -53,7 +53,7 @@ class DownloadFileTest extends TestCase
         $stranger = User::factory()->create();
         $file = $this->makeFileFor($owner, 'private');
 
-        $this->actingAs($stranger)
+        $this->asTokenUser($stranger)
             ->get("/api/v1/files/{$file->id}/download")
             ->assertStatus(403);
     }
@@ -64,7 +64,7 @@ class DownloadFileTest extends TestCase
         $stranger = User::factory()->create();
         $file = $this->makeFileFor($owner, 'public');
 
-        $this->actingAs($stranger)
+        $this->asTokenUser($stranger)
             ->get("/api/v1/files/{$file->id}/download")
             ->assertOk();
     }
@@ -83,7 +83,7 @@ class DownloadFileTest extends TestCase
         $user = User::factory()->create();
         $file = $this->makeFileFor($user);
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->getJson("/api/v1/files/{$file->id}")
             ->assertOk()
             ->assertJsonPath('data.id', $file->id)
@@ -96,7 +96,7 @@ class DownloadFileTest extends TestCase
         $stranger = User::factory()->create();
         $file = $this->makeFileFor($owner);
 
-        $this->actingAs($stranger)
+        $this->asTokenUser($stranger)
             ->getJson("/api/v1/files/{$file->id}")
             ->assertStatus(403);
     }

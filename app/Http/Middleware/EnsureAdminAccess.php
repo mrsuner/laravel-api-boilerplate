@@ -12,7 +12,7 @@ class EnsureAdminAccess
     /**
      * Handle an incoming request.
      *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
+     * @param  Closure(Request): (Response)  $next
      */
     public function handle(Request $request, Closure $next): Response
     {
@@ -33,6 +33,6 @@ class EnsureAdminAccess
             return in_array($ability, (array) $token->abilities, true);
         }
 
-        return $token?->can($ability) === true;
+        return false;
     }
 }

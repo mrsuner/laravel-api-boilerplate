@@ -42,6 +42,10 @@ class ApiExceptionRenderer
             return null;
         }
 
+        if ($e instanceof AccountSecurityException) {
+            return response()->json(['message' => $e->getMessage(), 'error_code' => $e->errorCode], $e->getStatusCode());
+        }
+
         if ($e instanceof ValidationException) {
             return $this->renderValidation($e);
         }

@@ -104,6 +104,16 @@ return [
         'password_auth_enabled' => true,
         'otp_auth_enabled' => true,
 
+        'security' => [
+            'otp_enabled' => (bool) env('AUTH_SECURITY_OTP_ENABLED', true),
+            'challenge_minutes' => (int) env('AUTH_SECURITY_CHALLENGE_MINUTES', 10),
+            'challenge_attempts' => 5,
+            'issue_max' => (int) env('AUTH_SECURITY_ISSUE_MAX', 3),
+            'verify_max' => (int) env('AUTH_SECURITY_VERIFY_MAX', 10),
+            'protected_roles' => ['admin'],
+            'protected_permissions' => [],
+        ],
+
         // OTP settings
         'otp_length' => 6,
         'otp_expiry_minutes' => 10,
@@ -169,6 +179,10 @@ return [
         'rate_limit' => [
             'enabled' => env('AUTH_RATE_LIMIT_ENABLED', true),
             'limits' => [
+                'security_issue' => ['max' => 10, 'per_minutes' => 10],
+                'sensitive' => ['max' => 20, 'per_minutes' => 10],
+                'password_reset' => ['max' => 10, 'per_minutes' => 10],
+                'password_change' => ['max' => 10, 'per_minutes' => 10],
                 'login' => ['max' => 10, 'per_minutes' => 1],
                 'register' => ['max' => 5, 'per_minutes' => 1],
                 'otp_issue' => ['max' => 5, 'per_minutes' => 1],
@@ -334,6 +348,7 @@ return [
         // Keys redacted from old_values / new_values / metadata payloads
         // before persistence. Match is case-insensitive and recursive.
         'redact_keys' => [
+            'current_password', 'challenge_code', 'challenge_id', 'state', 'retry_key', 'grant', 'code',
             'password',
             'password_confirmation',
             'current_password',

@@ -248,3 +248,16 @@ APIs let you pick whatever name fits the domain.
 | `database/migrations/*_create_audit_logs_table.php` | Schema. |
 | `routes/console.php` | Daily prune schedule. |
 | `tests/Feature/Audit/*` | Logger, trait, helper, prune coverage. |
+
+## Account security evidence
+
+Per-user admin history includes both actor activity and events targeting that
+user. The global `actor_id` filter selects the actor; legacy `user_id` remains
+an alias. Authentication revocation writes best-effort audit after commit, so
+audit SQL failure cannot roll back containment.
+
+`AuditLogger::logStrict` supports required identity-change evidence in the same
+synchronous database transaction. It rejects disabled, queued, different-connection
+or out-of-transaction use. Password setup/change/reset emit security events;
+challenge codes, state, grants and retry keys are redacted. See
+[Account Security](account-security.md) for the offline internal procedure.

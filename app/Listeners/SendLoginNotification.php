@@ -4,10 +4,10 @@ namespace App\Listeners;
 
 use App\Mail\LoginNotification;
 use Illuminate\Auth\Events\Login;
-use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Support\Facades\Mail;
 
-class SendLoginNotification implements ShouldQueue
+class SendLoginNotification implements ShouldQueueAfterCommit
 {
     /**
      * Handle the event.

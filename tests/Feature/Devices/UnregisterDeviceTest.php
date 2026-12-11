@@ -23,7 +23,7 @@ class UnregisterDeviceTest extends TestCase
         $user = User::factory()->create();
         $device = UserDevice::factory()->for($user)->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->deleteJson("/api/v1/devices/{$device->id}")
             ->assertNoContent();
 
@@ -36,7 +36,7 @@ class UnregisterDeviceTest extends TestCase
         $other = User::factory()->create();
         $device = UserDevice::factory()->for($other)->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->deleteJson("/api/v1/devices/{$device->id}")
             ->assertStatus(403);
 
@@ -47,7 +47,7 @@ class UnregisterDeviceTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->deleteJson('/api/v1/devices/01HXMISSINGMISSINGMISSING')
             ->assertStatus(404);
     }

@@ -23,7 +23,7 @@ class AdminAuditLogController extends Controller
      *
      * @authenticated
      *
-     * @queryParam user_id string Filter by acting user id.
+     * @queryParam actor_id string Filter by acting user id. The legacy user_id alias is accepted.
      * @queryParam event string Filter by event name (partial match). Example: admin.login
      * @queryParam from date Inclusive lower bound (Y-m-d). Example: 2026-01-01
      * @queryParam to date Inclusive upper bound (Y-m-d). Example: 2026-12-31
@@ -33,7 +33,7 @@ class AdminAuditLogController extends Controller
     {
         $query = AuditLog::query()->with('user');
 
-        if ($userId = $request->string('user_id')->trim()->value()) {
+        if ($userId = $request->string('actor_id', $request->input('user_id'))->trim()->value()) {
             $query->forUser($userId);
         }
 
@@ -79,7 +79,7 @@ class AdminAuditLogController extends Controller
     {
         $logs = AuditLog::query()
             ->with('user')
-            ->forUser($user->id)
+            ->involvingUser($user)
             ->latest()
             ->paginate($this->resolvePerPage($request))
             ->through(fn (AuditLog $log) => (new AdminAuditLogResource($log))->resolve());

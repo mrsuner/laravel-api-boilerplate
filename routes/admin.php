@@ -23,7 +23,7 @@ Route::prefix('internal/admin/v1')
         Route::post('auth/login', [AdminAuthController::class, 'login'])->name('auth.login');
 
         // All routes below require a valid admin-scoped Sanctum token
-        Route::middleware(['auth:sanctum', CheckForAnyAbility::class.':admin', EnsureAdminAccess::class])
+        Route::middleware(['auth:sanctum', 'account.active', CheckForAnyAbility::class.':admin', EnsureAdminAccess::class])
             ->group(function () {
                 Route::post('auth/logout', [AdminAuthController::class, 'logout'])->name('auth.logout');
                 Route::get('auth/me', [AdminAuthController::class, 'me'])->name('auth.me');

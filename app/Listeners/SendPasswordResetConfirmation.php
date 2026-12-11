@@ -4,10 +4,10 @@ namespace App\Listeners;
 
 use App\Mail\PasswordResetConfirmation;
 use Illuminate\Auth\Events\PasswordReset;
-use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Support\Facades\Mail;
 
-class SendPasswordResetConfirmation implements ShouldQueue
+class SendPasswordResetConfirmation implements ShouldQueueAfterCommit
 {
     /**
      * Handle the event.

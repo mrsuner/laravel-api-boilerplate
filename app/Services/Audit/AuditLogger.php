@@ -64,6 +64,18 @@ class AuditLogger
         }
     }
 
+    /** Required identity-change evidence must share the business transaction. */
+    public function logStrict(string $event, Model $subject, array $payload = []): AuditLog
+    {
+        if (! $this->isEnabled() || ! $this->eventAllowed($event) || $this->shouldQueue()
+            || $subject->getConnection()->getName() !== (new AuditLog)->getConnection()->getName()
+            || $subject->getConnection()->transactionLevel() < 1) {
+            throw new \LogicException('Strict security audit requires the same synchronous transaction.');
+        }
+
+        return AuditLog::query()->create($this->buildAttributes($event, $subject, $payload));
+    }
+
     /**
      * Convenience wrapper for recording an eloquent model change.
      *

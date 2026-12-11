@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers\Api\Auth\Concerns;
 
+use App\Exceptions\AccountSecurityException;
 use App\Models\SocialAccount;
 use App\Models\User;
+use App\Services\Auth\AccountSecurity;
 use Illuminate\Auth\Events\Registered;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -52,14 +53,18 @@ trait HandlesSocialiteAuth
             ->first();
 
         if ($socialAccount) {
-            // Update the tokens
+            $user = User::query()->lockForUpdate()->findOrFail($socialAccount->user_id);
+            app(AccountSecurity::class)->assertCurrent($user, (int) $user->auth_version);
+            if (! SocialAccount::query()->whereKey($socialAccount->id)->where('user_id', $user->id)->exists()) {
+                throw new AccountSecurityException('social_link_required', 'Sign in before linking this provider.', 409);
+            }
             $this->updateSocialAccountTokens($socialAccount, $socialUser);
 
-            return $socialAccount->user;
+            return $user;
         }
 
         // No existing social account, check if user with same email exists
-        $email = $socialUser->getEmail();
+        $email = $socialUser->getEmail() === null ? null : User::normalizeEmail($socialUser->getEmail());
 
         if ($email === null || ! $this->socialEmailIsTrusted($socialUser, $provider)) {
             throw ValidationException::withMessages([
@@ -69,17 +74,22 @@ trait HandlesSocialiteAuth
 
         $user = $email ? User::where('email', $email)->first() : null;
 
+        if ($user) {
+            throw new AccountSecurityException('social_link_required', 'Sign in to your existing account before linking this provider.', 409);
+        }
+
         if (! $user) {
             // Create a new user
             $user = User::create([
                 'name' => $socialUser->getName() ?? $socialUser->getNickname() ?? explode('@', $email ?? 'user')[0],
                 'email' => $email,
-                'password' => Hash::make(Str::random(32)),
+                'password' => null,
                 'avatar_url' => $socialUser->getAvatar(),
                 'is_active' => true,
             ]);
 
-            event(new Registered($user));
+            $user->markEmailAsVerified();
+            DB::afterCommit(fn () => event(new Registered($user)));
         }
 
         // Create the social account link

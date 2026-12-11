@@ -16,6 +16,21 @@ class WebAuthTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withHeader('Origin', 'http://localhost');
+        config(['sanctum.stateful' => ['localhost']]);
+    }
+
+    public function postJson($uri, array $data = [], array $headers = [], $options = 0)
+    {
+        $response = parent::postJson($uri, $data, $headers, $options);
+        $this->withCookie(config('session.cookie'), $this->app['session']->getId());
+
+        return $response;
+    }
+
     // === Registration Tests ===
 
     public function test_can_register_with_valid_data(): void
@@ -80,7 +95,7 @@ class WebAuthTest extends TestCase
             'password_confirmation' => 'newpassword123',
         ])->assertStatus(404);
 
-        $this->actingAs($user)
+        $this->withToken($user->createToken('test')->plainTextToken)
             ->postJson('/api/v1/auth/web/change-password', [
                 'current_password' => 'password123',
                 'password' => 'newpassword123',
@@ -196,7 +211,7 @@ class WebAuthTest extends TestCase
 
         $response = $this->postJson('/api/v1/auth/web/otp/verify', [
             'email' => $email,
-            'token' => $otp->token,
+            'token' => Mail::sent(LoginOtp::class)->last()->token,
         ]);
 
         $response->assertStatus(200)
@@ -238,7 +253,7 @@ class WebAuthTest extends TestCase
         ]);
 
         $response->assertStatus(200)
-            ->assertJson(['message' => 'Password reset link sent to your email.']);
+            ->assertJson(['message' => 'If the account is eligible, a password reset link will be sent.']);
 
         Mail::assertSent(PasswordResetLink::class);
     }

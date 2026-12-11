@@ -6,7 +6,6 @@ use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class AdminAuditLogTest extends TestCase
@@ -24,7 +23,7 @@ class AdminAuditLogTest extends TestCase
         $admin = User::factory()->create(['is_active' => true]);
         $admin->addRole('admin');
 
-        Sanctum::actingAs($admin, ['admin']);
+        $this->withToken($admin->createToken('admin-test', ['admin'])->plainTextToken);
     }
 
     public function test_admin_can_list_audit_logs(): void
@@ -50,6 +49,10 @@ class AdminAuditLogTest extends TestCase
         $response->assertStatus(200);
         $this->assertSame(1, $response->json('meta.total'));
         $this->assertSame($user->id, $response->json('data.0.user_id'));
+
+        $this->getJson("/internal/admin/v1/audit-logs?actor_id={$user->id}")
+            ->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.user_id', $user->id);
     }
 
     public function test_admin_can_filter_audit_logs_by_event(): void
@@ -95,12 +98,21 @@ class AdminAuditLogTest extends TestCase
     public function test_admin_can_view_user_audit_logs(): void
     {
         $user = User::factory()->create();
-        AuditLog::factory()->forUser($user)->count(2)->create();
+        $own = AuditLog::factory()->forUser($user)->create();
+        $actor = User::factory()->create();
+        $targeted = AuditLog::factory()->forUser($actor)->create([
+            'auditable_type' => $user->getMorphClass(), 'auditable_id' => $user->id,
+        ]);
         AuditLog::factory()->create();
 
         $response = $this->getJson("/internal/admin/v1/users/{$user->id}/audit-logs");
 
         $response->assertStatus(200);
         $this->assertSame(2, $response->json('meta.total'));
+        $rows = collect($response->json('data'))->keyBy('id');
+        $this->assertSame($user->id, $rows[$own->id]['user_id']);
+        $this->assertSame($actor->id, $rows[$targeted->id]['user_id']);
+        $this->getJson("/internal/admin/v1/users/{$user->id}")
+            ->assertOk()->assertJsonCount(2, 'data.recent_audit_logs');
     }
 }

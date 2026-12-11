@@ -6,7 +6,6 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Laravel\Sanctum\Sanctum;
 use PDOException;
 use Tests\TestCase;
 
@@ -25,7 +24,7 @@ class AdminHealthTest extends TestCase
         $admin = User::factory()->create(['is_active' => true]);
         $admin->addRole('admin');
 
-        Sanctum::actingAs($admin, ['admin']);
+        $this->withToken($admin->createToken('admin-test', ['admin'])->plainTextToken);
     }
 
     public function test_health_check_returns_ok_when_all_services_up(): void

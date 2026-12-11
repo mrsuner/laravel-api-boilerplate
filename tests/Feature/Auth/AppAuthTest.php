@@ -222,7 +222,7 @@ class AppAuthTest extends TestCase
 
         $response = $this->postJson('/api/v1/auth/app/otp/verify', [
             'email' => $email,
-            'token' => $otp->token,
+            'token' => Mail::sent(LoginOtp::class)->last()->token,
             'device_name' => 'Test Device',
         ]);
 
@@ -230,6 +230,7 @@ class AppAuthTest extends TestCase
             ->assertJsonStructure(['data' => ['access_token', 'token_type', 'user']]);
 
         $this->assertDatabaseMissing('otps', ['id' => $otp->id]);
+        $this->assertNull(User::where('email', $email)->firstOrFail()->password);
     }
 
     public function test_cannot_verify_expired_otp(): void
@@ -272,7 +273,7 @@ class AppAuthTest extends TestCase
         ]);
 
         $response->assertStatus(200)
-            ->assertJson(['message' => 'Password reset link sent to your email.']);
+            ->assertJson(['message' => 'If the account is eligible, a password reset link will be sent.']);
 
         Mail::assertSent(PasswordResetLink::class);
     }
@@ -283,8 +284,8 @@ class AppAuthTest extends TestCase
             'email' => 'nonexistent@example.com',
         ]);
 
-        $response->assertStatus(422)
-            ->assertJsonValidationErrors(['email']);
+        $response->assertStatus(200)
+            ->assertJsonPath('message', 'If the account is eligible, a password reset link will be sent.');
     }
 
     public function test_can_reset_password_with_valid_token(): void

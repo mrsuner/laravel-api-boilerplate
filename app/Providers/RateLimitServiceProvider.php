@@ -29,13 +29,13 @@ class RateLimitServiceProvider extends ServiceProvider
         $names = array_keys((array) config('boilerplate.auth.rate_limit.limits', []));
 
         foreach ($names as $name) {
-            RateLimiter::for("auth-{$name}", function (Request $request) use ($name): Limit {
+            RateLimiter::for("auth-{$name}", function (Request $request) use ($name): Limit|array {
                 return $this->buildAuthLimit($name, $request);
             });
         }
     }
 
-    private function buildAuthLimit(string $name, Request $request): Limit
+    private function buildAuthLimit(string $name, Request $request): Limit|array
     {
         if (! config('boilerplate.auth.rate_limit.enabled', true)) {
             return Limit::none();
@@ -47,17 +47,19 @@ class RateLimitServiceProvider extends ServiceProvider
             return Limit::none();
         }
 
-        $key = $request->user()?->getAuthIdentifier() ?: $request->ip();
+        $identity = $request->user()?->getAuthIdentifier() ?: hash('sha256', (string) $request->input('email', $request->ip()));
 
-        return Limit::perMinutes((int) $config['per_minutes'], (int) $config['max'])
-            ->by($name.'|'.$key);
+        return [
+            Limit::perMinutes((int) $config['per_minutes'], (int) $config['max'])->by($name.'|ip|'.$request->ip()),
+            Limit::perMinutes((int) $config['per_minutes'], (int) $config['max'])->by($name.'|account|'.$identity),
+        ];
     }
 
     private function registerFilesLimiters(): void
     {
         // Single limiter that branches on auth state — anonymous traffic is
         // typically rate-limited tighter than authenticated traffic.
-        RateLimiter::for('files-upload', function (Request $request): Limit {
+        RateLimiter::for('files-upload', function (Request $request): Limit|array {
             $user = $request->user() ?: auth('sanctum')->user();
             $mode = $user !== null ? 'authenticated' : 'anonymous';
 

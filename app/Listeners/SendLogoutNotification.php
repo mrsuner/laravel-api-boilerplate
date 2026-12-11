@@ -4,10 +4,10 @@ namespace App\Listeners;
 
 use App\Mail\LogoutNotification;
 use Illuminate\Auth\Events\Logout;
-use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Support\Facades\Mail;
 
-class SendLogoutNotification implements ShouldQueue
+class SendLogoutNotification implements ShouldQueueAfterCommit
 {
     /**
      * Handle the event.

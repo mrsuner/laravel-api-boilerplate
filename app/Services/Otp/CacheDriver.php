@@ -3,67 +3,50 @@
 namespace App\Services\Otp;
 
 use App\Services\Otp\Contracts\OtpService;
+use Closure;
+use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Support\Facades\Cache;
+use LogicException;
 
 class CacheDriver implements OtpService
 {
-    protected int $length;
-
-    protected int $expiryMinutes;
-
-    protected ?string $store;
-
-    public function __construct()
-    {
-        $this->length = config('boilerplate.auth.otp_length', 6);
-        $this->expiryMinutes = config('boilerplate.auth.otp_expiry_minutes', 10);
-        $this->store = config('boilerplate.auth.otp_cache_store');
-    }
-
     public function create(string $identifier): string
     {
-        $token = $this->generateToken();
-        $key = $this->getCacheKey($identifier);
+        return $this->synchronized($identifier, function ($cache, string $key) use ($identifier): string {
+            $length = (int) config('boilerplate.auth.otp_length', 6);
+            $token = (string) random_int(10 ** ($length - 1), 10 ** $length - 1);
+            $cache->put($key, ['hash' => DatabaseDriver::digest($identifier, $token)], now()->addMinutes((int) config('boilerplate.auth.otp_expiry_minutes', 10)));
 
-        Cache::store($this->store)->put(
-            $key,
-            $token,
-            now()->addMinutes($this->expiryMinutes)
-        );
-
-        return $token;
+            return $token;
+        });
     }
 
     public function verify(string $identifier, string $token): bool
     {
-        $key = $this->getCacheKey($identifier);
-        $storedToken = Cache::store($this->store)->get($key);
-
-        if ($storedToken && hash_equals($storedToken, $token)) {
-            Cache::store($this->store)->forget($key);
+        return $this->synchronized($identifier, function ($cache, string $key) use ($identifier, $token): bool {
+            $stored = $cache->get($key);
+            if (! is_array($stored) || ! hash_equals((string) ($stored['hash'] ?? ''), DatabaseDriver::digest($identifier, $token))) {
+                return false;
+            }
+            $cache->forget($key);
 
             return true;
-        }
-
-        return false;
+        });
     }
 
     public function delete(string $identifier): void
     {
-        $key = $this->getCacheKey($identifier);
-        Cache::store($this->store)->forget($key);
+        $this->synchronized($identifier, fn ($cache, string $key) => $cache->forget($key));
     }
 
-    protected function generateToken(): string
+    private function synchronized(string $identifier, Closure $operation): mixed
     {
-        $min = pow(10, $this->length - 1);
-        $max = pow(10, $this->length) - 1;
+        $cache = Cache::store(config('boilerplate.auth.otp_cache_store'));
+        if (! $cache->getStore() instanceof LockProvider) {
+            throw new LogicException('The OTP cache store must support atomic locks.');
+        }
+        $key = 'otp:'.hash('sha256', $identifier);
 
-        return (string) random_int($min, $max);
-    }
-
-    protected function getCacheKey(string $identifier): string
-    {
-        return 'otp:'.hash('sha256', $identifier);
+        return $cache->lock($key.':lock', 10)->block(5, fn () => $operation($cache, $key));
     }
 }

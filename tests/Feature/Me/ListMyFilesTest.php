@@ -31,7 +31,7 @@ class ListMyFilesTest extends TestCase
         $claimed = $this->fileFor($user, ['expires_at' => null]);
         $this->fileFor($user, ['expires_at' => now()->addHour()]);
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/files');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/files');
 
         $response->assertOk();
         $ids = collect($response->json('data'))->pluck('id')->all();
@@ -47,7 +47,7 @@ class ListMyFilesTest extends TestCase
         $mine = $this->fileFor($user);
         $this->fileFor($other);
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/files');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/files');
 
         $ids = collect($response->json('data'))->pluck('id')->all();
         $this->assertSame([$mine->id], $ids);
@@ -59,7 +59,7 @@ class ListMyFilesTest extends TestCase
         $mine = $this->fileFor($user);
         File::factory()->anonymous()->claimed()->create();
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/files');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/files');
 
         $ids = collect($response->json('data'))->pluck('id')->all();
         $this->assertSame([$mine->id], $ids);
@@ -71,7 +71,7 @@ class ListMyFilesTest extends TestCase
         $this->fileFor($user, ['expires_at' => null]);
         $pending = $this->fileFor($user, ['expires_at' => now()->addHour()]);
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/files?claimed=false');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/files?claimed=false');
 
         $response->assertOk();
         $ids = collect($response->json('data'))->pluck('id')->all();
@@ -85,7 +85,7 @@ class ListMyFilesTest extends TestCase
         $pending = $this->fileFor($user, ['expires_at' => now()->addHour()]);
 
         foreach (['false', '0', 'off', 'no'] as $variant) {
-            $response = $this->actingAs($user)->getJson('/api/v1/me/files?claimed='.$variant);
+            $response = $this->asTokenUser($user)->getJson('/api/v1/me/files?claimed='.$variant);
             $response->assertOk();
             $this->assertSame(
                 [$pending->id],
@@ -99,7 +99,7 @@ class ListMyFilesTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->getJson('/api/v1/me/files?claimed=banana')
             ->assertStatus(422);
     }
@@ -110,7 +110,7 @@ class ListMyFilesTest extends TestCase
         $public = $this->fileFor($user, ['visibility' => 'public']);
         $this->fileFor($user, ['visibility' => 'private']);
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/files?visibility=public');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/files?visibility=public');
 
         $ids = collect($response->json('data'))->pluck('id')->all();
         $this->assertSame([$public->id], $ids);
@@ -122,7 +122,7 @@ class ListMyFilesTest extends TestCase
         $invoice = $this->fileFor($user, ['client_name' => 'invoice-2026.pdf']);
         $this->fileFor($user, ['client_name' => 'photo.jpg']);
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/files?q=invoice');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/files?q=invoice');
 
         $ids = collect($response->json('data'))->pluck('id')->all();
         $this->assertSame([$invoice->id], $ids);
@@ -135,7 +135,7 @@ class ListMyFilesTest extends TestCase
         $large = $this->fileFor($user, ['size' => 9999]);
         $mid = $this->fileFor($user, ['size' => 1000]);
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/files?sort=size');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/files?sort=size');
 
         $ids = collect($response->json('data'))->pluck('id')->all();
         $this->assertSame([$small->id, $mid->id, $large->id], $ids);
@@ -147,7 +147,7 @@ class ListMyFilesTest extends TestCase
         $small = $this->fileFor($user, ['size' => 100]);
         $large = $this->fileFor($user, ['size' => 9999]);
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/files?sort=-size');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/files?sort=-size');
 
         $ids = collect($response->json('data'))->pluck('id')->all();
         $this->assertSame([$large->id, $small->id], $ids);
@@ -159,7 +159,7 @@ class ListMyFilesTest extends TestCase
         $older = $this->fileFor($user, ['created_at' => now()->subDay()]);
         $newer = $this->fileFor($user, ['created_at' => now()]);
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/files');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/files');
 
         $ids = collect($response->json('data'))->pluck('id')->all();
         $this->assertSame([$newer->id, $older->id], $ids);
@@ -177,7 +177,7 @@ class ListMyFilesTest extends TestCase
             ])
             ->create();
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/files?per_page=2');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/files?per_page=2');
 
         $response->assertOk()
             ->assertJsonPath('meta.per_page', 2)
@@ -190,7 +190,7 @@ class ListMyFilesTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->getJson('/api/v1/me/files?sort=banana')
             ->assertStatus(422);
     }
@@ -199,7 +199,7 @@ class ListMyFilesTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->getJson('/api/v1/me/files?visibility=secret')
             ->assertStatus(422);
     }

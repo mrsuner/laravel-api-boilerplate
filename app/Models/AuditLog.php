@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Database\Factories\AuditLogFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -26,7 +27,7 @@ use Illuminate\Support\Carbon;
  */
 class AuditLog extends Model
 {
-    /** @use HasFactory<\Database\Factories\AuditLogFactory> */
+    /** @use HasFactory<AuditLogFactory> */
     use HasFactory, HasUlids;
 
     public const UPDATED_AT = null;
@@ -96,6 +97,15 @@ class AuditLog extends Model
      * @param  Builder<AuditLog>  $query
      * @return Builder<AuditLog>
      */
+    public function scopeInvolvingUser(Builder $query, User $user): Builder
+    {
+        return $query->where(function (Builder $query) use ($user): void {
+            $query->where('user_id', $user->id)->orWhere(function (Builder $query) use ($user): void {
+                $query->where('auditable_type', $user->getMorphClass())->where('auditable_id', $user->id);
+            });
+        });
+    }
+
     public function scopeForEvent(Builder $query, string $event): Builder
     {
         return $query->where('event', $event);

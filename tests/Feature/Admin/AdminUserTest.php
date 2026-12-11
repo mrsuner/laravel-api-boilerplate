@@ -5,7 +5,6 @@ namespace Tests\Feature\Admin;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class AdminUserTest extends TestCase
@@ -27,7 +26,7 @@ class AdminUserTest extends TestCase
         $this->admin = User::factory()->create(['is_active' => true]);
         $this->admin->addRole('admin');
 
-        Sanctum::actingAs($this->admin, ['admin']);
+        $this->withToken($this->admin->createToken('admin-test', ['admin'])->plainTextToken);
     }
 
     public function test_admin_can_list_users(): void

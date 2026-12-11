@@ -1,7 +1,9 @@
 <?php
 
 use App\Exceptions\ApiExceptionRenderer;
+use App\Http\Middleware\EnsureAccountAccess;
 use App\Http\Middleware\InternalIpWhitelist;
+use App\Http\Middleware\NormalizeAuthEmail;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -22,13 +24,15 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
+        $middleware->prependToGroup('api', NormalizeAuthEmail::class);
 
         $middleware->alias([
+            'account.active' => EnsureAccountAccess::class,
             'admin.ip' => InternalIpWhitelist::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->render(function (\Throwable $e, Request $request): ?JsonResponse {
+        $exceptions->render(function (Throwable $e, Request $request): ?JsonResponse {
             return (new ApiExceptionRenderer)($e, $request);
         });
     })->create();

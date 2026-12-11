@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Otp;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -15,3 +16,7 @@ Schedule::command('files:cleanup')
 Schedule::command('audit:prune')
     ->dailyAt('03:00')
     ->when(fn (): bool => (bool) config('boilerplate.audit.prune.enabled', true));
+
+Schedule::call(function (): void {
+    Otp::query()->where('expires_at', '<', now()->subDay())->delete();
+})->daily()->name('auth-prune-challenges');

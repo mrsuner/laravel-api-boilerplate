@@ -4,6 +4,7 @@ namespace Tests\Feature\Auth;
 
 use App\Models\SocialAccount;
 use App\Models\User;
+use App\Services\Auth\SecurityChallengeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
@@ -18,10 +19,20 @@ class WebSocialAuthTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->withHeader('Origin', 'http://localhost');
+        config(['sanctum.stateful' => ['localhost']]);
 
         // Enable GitHub provider for testing
         config(['boilerplate.auth.socialite_enabled' => true]);
         config(['boilerplate.auth.socialite_providers.github' => true]);
+    }
+
+    public function postJson($uri, array $data = [], array $headers = [], $options = 0)
+    {
+        $response = parent::postJson($uri, $data, $headers, $options);
+        $this->withCookie(config('session.cookie'), $this->app['session']->getId());
+
+        return $response;
     }
 
     // === Redirect Tests ===
@@ -87,7 +98,7 @@ class WebSocialAuthTest extends TestCase
         $meResponse->assertStatus(200);
     }
 
-    public function test_callback_links_existing_user_with_same_email(): void
+    public function test_callback_requires_explicit_link_for_existing_email(): void
     {
         $state = $this->seedSocialState('github', 'login');
 
@@ -107,10 +118,10 @@ class WebSocialAuthTest extends TestCase
             'state' => $state,
         ]);
 
-        $response->assertStatus(200);
+        $response->assertStatus(409)->assertJsonPath('error_code', 'social_link_required');
 
         $this->assertCount(1, User::all());
-        $this->assertDatabaseHas('social_accounts', [
+        $this->assertDatabaseMissing('social_accounts', [
             'user_id' => $user->id,
             'provider' => 'github',
             'provider_id' => '67890',
@@ -306,7 +317,7 @@ class WebSocialAuthTest extends TestCase
                 ]),
             ]));
 
-        $response = $this->postJson('/api/v1/auth/web/social/github/link');
+        $response = $this->postJson('/api/v1/auth/web/social/github/link', ['current_password' => 'password123']);
 
         $response->assertStatus(200)
             ->assertJsonStructure(['data' => ['redirect_url']]);
@@ -316,7 +327,6 @@ class WebSocialAuthTest extends TestCase
 
     public function test_can_complete_link_social_account(): void
     {
-        $state = $this->seedSocialState('github', 'link');
 
         $user = User::factory()->create([
             'password' => Hash::make('password123'),
@@ -328,6 +338,9 @@ class WebSocialAuthTest extends TestCase
             'email' => $user->email,
             'password' => 'password123',
         ]);
+
+        $state = app(SecurityChallengeService::class)->issueLinkState($user,
+            hash('sha256', 'web:'.$this->app['session']->get('auth_context.web')), 'github');
 
         $this->mockSocialiteUser('github', [
             'id' => '99999',
@@ -369,7 +382,7 @@ class WebSocialAuthTest extends TestCase
             'state' => $state,
         ])
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['state']);
+            ->assertJsonPath('error_code', 'invalid_social_state');
     }
 
     public function test_can_unlink_social_account(): void
@@ -390,7 +403,7 @@ class WebSocialAuthTest extends TestCase
             'password' => 'password123',
         ]);
 
-        $response = $this->deleteJson('/api/v1/auth/web/social/github/unlink');
+        $response = $this->deleteJson('/api/v1/auth/web/social/github/unlink', ['current_password' => 'password123']);
 
         $response->assertStatus(200)
             ->assertJson(['message' => 'Social account unlinked successfully.']);
@@ -408,10 +421,10 @@ class WebSocialAuthTest extends TestCase
         $response = $this->getJson('/api/v1/auth/web/social/accounts');
         $response->assertStatus(401);
 
-        $response = $this->postJson('/api/v1/auth/web/social/github/link');
+        $response = $this->postJson('/api/v1/auth/web/social/github/link', ['current_password' => 'password123']);
         $response->assertStatus(401);
 
-        $response = $this->deleteJson('/api/v1/auth/web/social/github/unlink');
+        $response = $this->deleteJson('/api/v1/auth/web/social/github/unlink', ['current_password' => 'password123']);
         $response->assertStatus(401);
     }
 
@@ -451,6 +464,8 @@ class WebSocialAuthTest extends TestCase
         $this->withSession([
             $this->socialStateKey($provider, $purpose) => $state,
         ]);
+
+        $this->withCookie(config('session.cookie'), $this->app['session']->getId());
 
         return $state;
     }

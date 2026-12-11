@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Api\Auth;
 
 use App\Http\Controllers\Api\Auth\Concerns\HandlesSocialiteAuth;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\LinkSocialCallbackRequest;
+use App\Http\Requests\Auth\SensitiveAuthRequest;
 use App\Http\Requests\Auth\SocialCallbackRequest;
-use App\Models\SocialAccount;
+use App\Services\Auth\AccountSecurity;
+use App\Services\Auth\SecurityChallengeService;
+use App\Services\Auth\SocialAuthService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Socialite\Facades\Socialite;
@@ -21,6 +24,10 @@ use Laravel\Socialite\Facades\Socialite;
  */
 class WebSocialAuthController extends Controller
 {
+    public function __construct(private readonly SocialAuthService $social,
+        private readonly SecurityChallengeService $challenges,
+        private readonly AccountSecurity $security) {}
+
     use HandlesSocialiteAuth;
 
     /**
@@ -85,25 +92,11 @@ class WebSocialAuthController extends Controller
     {
         $this->validateProvider($provider);
         $this->validateSocialState($request, $provider, 'login');
+        $socialUser = Socialite::driver($provider)->stateless()->user();
+        $user = $this->social->login($socialUser, $provider);
+        $this->security->loginWeb($user, $request->session());
 
-        $socialUser = Socialite::driver($provider)
-            ->stateless()
-            ->user();
-
-        $user = $this->findOrCreateUser($socialUser, $provider);
-
-        if (! $user->is_active) {
-            return response()->json(['message' => 'Account is inactive.'], 403);
-        }
-
-        $user->update(['last_login_at' => now()]);
-
-        Auth::login($user);
-
-        return $this->respondOk(
-            data: ['user' => $user],
-            message: 'Logged in successfully.'
-        );
+        return $this->respondOk(['user' => $user], 'Logged in successfully.');
     }
 
     /**
@@ -135,7 +128,12 @@ class WebSocialAuthController extends Controller
      * Link Social Account
      *
      * Link a new social account to the authenticated user.
-     * Returns the OAuth redirect URL for the linking flow.
+     * Returns the OAuth redirect URL for the linking flow. Complete the callback
+     * with the state from this URL using the same login context.
+     *
+     * @bodyParam current_password string Current password, mutually exclusive with challenge fields. Example: password
+     * @bodyParam challenge_id string Operation-bound security challenge ID.
+     * @bodyParam challenge_code string Six-digit security challenge code.
      *
      * @authenticated
      *
@@ -152,19 +150,14 @@ class WebSocialAuthController extends Controller
      *   "errors": {"provider": ["The selected provider is invalid."]}
      * }
      */
-    public function link(string $provider, Request $request): JsonResponse
+    public function link(string $provider, SensitiveAuthRequest $request): JsonResponse
     {
         $this->validateProvider($provider);
-        $state = $this->issueSocialState($request, $provider, 'link');
+        $state = $this->social->beginLink($request->user(), $request->attributes->get('account_context'), $provider, $request->validated());
+        $url = Socialite::driver($provider)->stateless()->redirect()->getTargetUrl();
+        $separator = str_contains($url, '?') ? '&' : '?';
 
-        $url = Socialite::driver($provider)
-            ->stateless()
-            ->redirect()
-            ->getTargetUrl();
-
-        return $this->respondOk([
-            'redirect_url' => $this->appendStateToUrl($url, $state),
-        ]);
+        return $this->respondOk(['redirect_url' => $url.$separator.http_build_query(['state' => $state])]);
     }
 
     /**
@@ -192,64 +185,25 @@ class WebSocialAuthController extends Controller
      *   "message": "This social account is already linked to another user."
      * }
      */
-    public function linkCallback(string $provider, SocialCallbackRequest $request): JsonResponse
+    public function linkCallback(string $provider, LinkSocialCallbackRequest $request): JsonResponse
     {
         $this->validateProvider($provider);
-        $this->validateSocialState($request, $provider, 'link');
+        $user = $this->challenges->consumeLinkState($request->user(), $request->attributes->get('account_context'), $provider, (string) $request->input('state', ''));
+        $socialUser = Socialite::driver($provider)->stateless()->user();
+        $account = $this->social->link($user, $provider, $socialUser);
 
-        $user = $request->user();
-        $socialUser = Socialite::driver($provider)
-            ->stateless()
-            ->user();
-
-        // Check if this social account is already linked to the current user
-        $existingAccount = $user->socialAccounts()
-            ->where('provider', $provider)
-            ->where('provider_id', $socialUser->getId())
-            ->first();
-
-        if ($existingAccount) {
-            return response()->json([
-                'message' => 'This social account is already linked to your account.',
-            ], 422);
-        }
-
-        // Check if this social account is linked to a different user
-        $otherAccount = SocialAccount::where('provider', $provider)
-            ->where('provider_id', $socialUser->getId())
-            ->where('user_id', '!=', $user->id)
-            ->first();
-
-        if ($otherAccount) {
-            return response()->json([
-                'message' => 'This social account is already linked to another user.',
-            ], 422);
-        }
-
-        // Create the social account link
-        $account = $user->socialAccounts()->create([
-            'provider' => $provider,
-            'provider_id' => $socialUser->getId(),
-            'provider_email' => $socialUser->getEmail(),
-            'name' => $socialUser->getName(),
-            'avatar' => $socialUser->getAvatar(),
-            'access_token' => $socialUser->token,
-            'refresh_token' => $socialUser->refreshToken ?? null,
-            'token_expires_at' => isset($socialUser->expiresIn)
-                ? now()->addSeconds($socialUser->expiresIn)
-                : null,
-        ]);
-
-        return $this->respondOk(
-            data: ['account' => $account],
-            message: 'Social account linked successfully.'
-        );
+        return $this->respondOk(['account' => $account], 'Social account linked successfully.');
     }
 
     /**
      * Unlink Social Account
      *
-     * Remove a linked social account from the authenticated user.
+     * Remove a linked social account after direct sensitive verification.
+     * At least one enabled normal authentication method must remain.
+     *
+     * @bodyParam current_password string Current password, or provide challenge_id and challenge_code. Example: password
+     * @bodyParam challenge_id string Operation-bound security challenge ID.
+     * @bodyParam challenge_code string Six-digit security challenge code.
      *
      * @authenticated
      *
@@ -268,31 +222,10 @@ class WebSocialAuthController extends Controller
      *   "message": "Cannot unlink the last authentication method. Please set a password first."
      * }
      */
-    public function unlink(string $provider, Request $request): JsonResponse
+    public function unlink(string $provider, SensitiveAuthRequest $request): JsonResponse
     {
-        $user = $request->user();
-
-        $account = $user->socialAccounts()
-            ->where('provider', $provider)
-            ->first();
-
-        if (! $account) {
-            return response()->json([
-                'message' => 'Social account not found.',
-            ], 404);
-        }
-
-        // Prevent unlinking if it's the only auth method and user has no password
-        $hasPassword = $user->password && ! Hash::check('', $user->password);
-        $socialAccountCount = $user->socialAccounts()->count();
-
-        if ($socialAccountCount <= 1 && ! $hasPassword) {
-            return response()->json([
-                'message' => 'Cannot unlink the last authentication method. Please set a password first.',
-            ], 422);
-        }
-
-        $account->delete();
+        $this->validateProvider($provider);
+        $this->social->unlink($request->user(), $request->attributes->get('account_context'), $provider, $request->validated());
 
         return $this->respondOk(message: 'Social account unlinked successfully.');
     }

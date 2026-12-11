@@ -4,6 +4,7 @@ namespace Tests\Feature\Auth;
 
 use App\Mail\VerifyEmail;
 use App\Models\User;
+use App\Services\Otp\Contracts\OtpService;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -123,7 +124,7 @@ class EmailVerificationTest extends TestCase
 
         $user = User::factory()->unverified()->create();
 
-        $this->actingAs($user)
+        $this->withToken($user->createToken('test')->plainTextToken)
             ->postJson('/api/v1/auth/email/verification-notification')
             ->assertStatus(200);
 
@@ -136,7 +137,7 @@ class EmailVerificationTest extends TestCase
 
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->withToken($user->createToken('test')->plainTextToken)
             ->postJson('/api/v1/auth/email/verification-notification')
             ->assertStatus(200)
             ->assertJsonPath('message', 'Email already verified.');
@@ -191,7 +192,7 @@ class EmailVerificationTest extends TestCase
             'password' => Hash::make('password123'),
         ]);
 
-        $token = app(\App\Services\Otp\Contracts\OtpService::class)->create('otp-user@example.com');
+        $token = app(OtpService::class)->create('otp-user@example.com');
 
         $this->postJson('/api/v1/auth/app/otp/verify', [
             'email' => 'otp-user@example.com',

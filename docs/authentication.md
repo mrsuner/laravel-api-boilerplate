@@ -183,7 +183,8 @@ const me = await fetch('/api/v1/me', { credentials: 'include' });
 | name | string | |
 | email | string | Unique |
 | email_verified_at | timestamp nullable | Set by email verification or OTP login |
-| password | string | Hashed (bcrypt) |
+| password | string nullable | Hashed local credential; null for passwordless accounts |
+| auth_version | integer | Revocation version, hidden from user serialization |
 | avatar_url | string nullable | |
 | is_active | boolean | Inactive accounts can't log in |
 | last_login_at | timestamp nullable | Updated on every login |
@@ -205,8 +206,8 @@ See [otp.md](otp.md).
 | OTP TTL | Configurable, default 10 minutes |
 | OTP cleanup | Deleted on successful verify |
 | OAuth tokens | Encrypted at rest |
-| Auto account-link by email | Enabled — see [social-auth.md](social-auth.md) for the threat-model trade-off |
-| Inactive accounts | Login blocked when `is_active = false` |
+| Social account linking | Explicit authenticated linking; matching email returns social_link_required |
+| Inactive accounts | Login and existing protected requests reject inactive users |
 | Brute-force protection | Per-endpoint throttles — see [rate-limiting.md](rate-limiting.md) |
 | Weak passwords | `Password::defaults()` chain — see [password-policy.md](password-policy.md) |
 | Email ownership | [email-verification.md](email-verification.md) — required-for-login is a config flag |
@@ -227,8 +228,17 @@ See [otp.md](otp.md).
 
 ## Customizing User Creation
 
-Override `findOrCreateUser` in `App\Http\Controllers\Api\Auth\Concerns\HandlesSocialiteAuth` (for OAuth) or extend the `register()` controller methods directly.
+Override `findOrCreateUser` in `App\Http\Controllers\Api\Auth\Concerns\HandlesSocialiteAuth` (for OAuth) or extend `AuthenticationService::register()`.
 
 ## Custom Validation
 
 Form requests live in `app/Http/Requests/Auth/`. Follow the existing patterns (`authorize()` + `rules()` + `messages()`).
+
+## Account security lifecycle
+
+See [Account Security](account-security.md) for auth-version enforcement, complete
+revocation, operation-bound challenges and initial password setup. Password
+setup/change/reset and logout-all revoke every login, including the current one.
+Public password replacement rejects internal accounts; forgot-password uses a
+generic response and asynchronous delivery. Email change and recovery codes
+remain planned, not part of the current API.

@@ -85,3 +85,11 @@ If you want a different prefix or a fully custom rate limiter (e.g. by user role
 | `app/Providers/RateLimitServiceProvider.php` | Auto-registers limiters from config. |
 | `config/boilerplate.php` → `auth.rate_limit` | Limit values. |
 | `routes/api.php` | `throttle:auth-*` middleware on auth routes. |
+
+## Account security limiters
+
+Auth HTTP limits now apply separate IP and account buckets. Security challenge
+issuance and sensitive mutations have dedicated named limits; the challenge
+service also enforces per-account issuance/verification budgets and a five-guess
+challenge maximum. Resending or changing IP does not reset those budgets.
+See [Account Security](account-security.md#configuration-errors-and-retention).

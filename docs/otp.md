@@ -118,3 +118,16 @@ curl -X POST http://localhost/api/v1/auth/app/otp/verify \
 | `app/Models/Otp.php` | Eloquent model (database driver only) |
 | `app/Mail/LoginOtp.php` | Email mailable |
 | `resources/views/emails/login-otp.blade.php` | Email template |
+
+## Security and revocation
+
+Login OTPs are stored as keyed digests, and verification consumes a code
+atomically. Requesting another code replaces the previous one for the identifier.
+The cache driver uses a store-provided atomic lock; shared deployments require
+a shared store (Redis is integration-tested; array is test-process-only).
+Legacy plaintext cache entries are never accepted.
+
+Login codes cannot authorize password setup or social-link changes. Those use
+[database security challenges](account-security.md) independently of OTP login.
+Ban, logout-all and password mutations invalidate outstanding login codes.
+New OTP accounts have a null password until their owner explicitly sets one.

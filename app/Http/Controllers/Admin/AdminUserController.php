@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Exceptions\AccountSecurityException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\SyncRolesRequest;
 use App\Http\Resources\Admin\AdminAuditLogResource;
@@ -9,8 +10,10 @@ use App\Http\Resources\Admin\AdminUserResource;
 use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Auth\AccountSecurity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @group Internal Admin — Users
@@ -70,7 +73,7 @@ class AdminUserController extends Controller
         $user->load('roles');
 
         $recentLogs = AuditLog::query()
-            ->forUser($user->id)
+            ->involvingUser($user)
             ->latest()
             ->limit(10)
             ->get();
@@ -90,16 +93,16 @@ class AdminUserController extends Controller
      */
     public function ban(User $user): JsonResponse
     {
-        if ($user->hasRole('admin')) {
-            return $this->respondError(422, 'Cannot ban another admin.');
-        }
-
-        $user->is_active = false;
-        $user->save();
-
-        $user->tokens()->delete();
-
-        audit_log('admin.user.banned', $user, ['user' => auth()->user()]);
+        DB::transaction(function () use ($user): void {
+            $locked = User::query()->lockForUpdate()->findOrFail($user->id);
+            $security = app(AccountSecurity::class);
+            if ($security->isInternal($locked)) {
+                throw new AccountSecurityException('protected_account', 'Cannot ban another admin.');
+            }
+            $locked->update(['is_active' => false]);
+            $security->revokeLocked($locked);
+            $security->auditAfterCommit('admin.user.banned', $locked, auth()->user());
+        });
 
         return $this->respondOk(message: 'User banned.');
     }
@@ -111,10 +114,11 @@ class AdminUserController extends Controller
      */
     public function unban(User $user): JsonResponse
     {
-        $user->is_active = true;
-        $user->save();
-
-        audit_log('admin.user.unbanned', $user, ['user' => auth()->user()]);
+        DB::transaction(function () use ($user): void {
+            $locked = User::query()->lockForUpdate()->findOrFail($user->id);
+            $locked->update(['is_active' => true]);
+            app(AccountSecurity::class)->auditAfterCommit('admin.user.unbanned', $locked, auth()->user());
+        });
 
         return $this->respondOk(message: 'User unbanned.');
     }
@@ -128,20 +132,24 @@ class AdminUserController extends Controller
      */
     public function syncRoles(SyncRolesRequest $request, User $user): JsonResponse
     {
-        if ($user->hasRole('admin')) {
-            return $this->respondError(422, 'Cannot modify admin roles.');
-        }
+        return DB::transaction(function () use ($request, $user): JsonResponse {
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
 
-        $roles = $request->validated('roles');
+            if ($user->hasRole('admin')) {
+                return $this->respondError(422, 'Cannot modify admin roles.');
+            }
 
-        $user->syncRoles($roles);
+            $roles = $request->validated('roles');
 
-        audit_log('admin.user.roles_synced', $user, [
-            'metadata' => ['roles' => $roles],
-            'user' => auth()->user(),
-        ]);
+            $user->syncRoles($roles);
 
-        return $this->respondOk(AdminUserResource::make($user->fresh('roles')));
+            DB::afterCommit(fn () => audit_log('admin.user.roles_synced', $user, [
+                'metadata' => ['roles' => $roles],
+                'user' => auth()->user(),
+            ]));
+
+            return $this->respondOk(AdminUserResource::make($user->fresh('roles')));
+        });
     }
 
     /**
@@ -151,18 +159,22 @@ class AdminUserController extends Controller
      */
     public function assignRole(User $user, string $role): JsonResponse
     {
-        if (! Role::query()->where('name', $role)->exists()) {
-            return $this->respondNotFound('Role not found.');
-        }
+        return DB::transaction(function () use ($user, $role): JsonResponse {
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
 
-        $user->addRole($role);
+            if (! Role::query()->where('name', $role)->exists()) {
+                return $this->respondNotFound('Role not found.');
+            }
 
-        audit_log('admin.user.role_assigned', $user, [
-            'metadata' => ['role' => $role],
-            'user' => auth()->user(),
-        ]);
+            $user->addRole($role);
 
-        return $this->respondOk(AdminUserResource::make($user->fresh('roles')));
+            DB::afterCommit(fn () => audit_log('admin.user.role_assigned', $user, [
+                'metadata' => ['role' => $role],
+                'user' => auth()->user(),
+            ]));
+
+            return $this->respondOk(AdminUserResource::make($user->fresh('roles')));
+        });
     }
 
     /**
@@ -172,22 +184,26 @@ class AdminUserController extends Controller
      */
     public function revokeRole(User $user, string $role): JsonResponse
     {
-        if ($role === 'admin' && $user->id === auth()->id()) {
-            return $this->respondError(422, 'Cannot revoke your own admin role.');
-        }
+        return DB::transaction(function () use ($user, $role): JsonResponse {
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
 
-        $user->removeRole($role);
+            if ($role === 'admin' && $user->id === auth()->id()) {
+                return $this->respondError(422, 'Cannot revoke your own admin role.');
+            }
 
-        if ($role === 'admin') {
-            $this->revokeAdminTokens($user);
-        }
+            $user->removeRole($role);
 
-        audit_log('admin.user.role_revoked', $user, [
-            'metadata' => ['role' => $role],
-            'user' => auth()->user(),
-        ]);
+            if ($role === 'admin') {
+                $this->revokeAdminTokens($user);
+            }
 
-        return $this->respondOk(AdminUserResource::make($user->fresh('roles')));
+            DB::afterCommit(fn () => audit_log('admin.user.role_revoked', $user, [
+                'metadata' => ['role' => $role],
+                'user' => auth()->user(),
+            ]));
+
+            return $this->respondOk(AdminUserResource::make($user->fresh('roles')));
+        });
     }
 
     private function resolvePerPage(Request $request): int

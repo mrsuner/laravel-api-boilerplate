@@ -33,7 +33,7 @@ class DeleteFileTest extends TestCase
             'uploader_id' => $user->getKey(),
         ]);
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->deleteJson("/api/v1/files/{$file->id}")
             ->assertNoContent();
 
@@ -52,7 +52,7 @@ class DeleteFileTest extends TestCase
             'uploader_id' => $owner->getKey(),
         ]);
 
-        $this->actingAs($stranger)
+        $this->asTokenUser($stranger)
             ->deleteJson("/api/v1/files/{$file->id}")
             ->assertStatus(403);
 

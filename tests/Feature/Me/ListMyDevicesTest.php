@@ -23,7 +23,7 @@ class ListMyDevicesTest extends TestCase
         $mine = UserDevice::factory()->for($user)->create();
         UserDevice::factory()->for($other)->create();
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/devices');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/devices');
 
         $response->assertOk();
         $ids = collect($response->json('data'))->pluck('id')->all();
@@ -35,7 +35,7 @@ class ListMyDevicesTest extends TestCase
         $user = User::factory()->create();
         UserDevice::factory()->for($user)->create();
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/devices');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/devices');
 
         $this->assertArrayNotHasKey('push_token', $response->json('data.0'));
     }
@@ -46,7 +46,7 @@ class ListMyDevicesTest extends TestCase
         $fcm = UserDevice::factory()->for($user)->fcm()->create();
         UserDevice::factory()->for($user)->expo()->create();
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/devices?provider=fcm');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/devices?provider=fcm');
 
         $ids = collect($response->json('data'))->pluck('id')->all();
         $this->assertSame([$fcm->id], $ids);
@@ -56,7 +56,7 @@ class ListMyDevicesTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->getJson('/api/v1/me/devices?provider=nope')
             ->assertStatus(422)
             ->assertJsonValidationErrors(['provider']);
@@ -67,7 +67,7 @@ class ListMyDevicesTest extends TestCase
         $user = User::factory()->create();
         UserDevice::factory()->for($user)->count(3)->create();
 
-        $response = $this->actingAs($user)->getJson('/api/v1/me/devices?per_page=2');
+        $response = $this->asTokenUser($user)->getJson('/api/v1/me/devices?per_page=2');
 
         $response->assertOk()
             ->assertJsonPath('meta.per_page', 2)

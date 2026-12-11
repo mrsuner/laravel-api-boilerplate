@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Mail\LoginOtp;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
@@ -201,7 +202,7 @@ class RbacTest extends TestCase
         $this->postJson('/api/v1/auth/app/otp', ['email' => 'newbie@example.com'])
             ->assertStatus(200);
 
-        $token = \App\Models\Otp::where('identifier', 'newbie@example.com')->latest('id')->firstOrFail()->token;
+        $token = Mail::sent(LoginOtp::class)->last()->token;
 
         $this->postJson('/api/v1/auth/app/otp/verify', [
             'email' => 'newbie@example.com',

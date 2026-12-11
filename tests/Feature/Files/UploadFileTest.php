@@ -29,7 +29,7 @@ class UploadFileTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $response = $this->actingAs($user)
+        $response = $this->asTokenUser($user)
             ->postJson('/api/v1/files', [
                 'file' => TestFile::create('hello.txt', 5),
             ]);
@@ -76,7 +76,7 @@ class UploadFileTest extends TestCase
 
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->postJson('/api/v1/files', [
                 'file' => TestFile::create('big.txt', 2048),
             ])
@@ -90,7 +90,7 @@ class UploadFileTest extends TestCase
 
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->postJson('/api/v1/files', [
                 'file' => TestFile::create('script.exe', 1),
             ])
@@ -105,7 +105,7 @@ class UploadFileTest extends TestCase
         $user = User::factory()->create();
 
         $before = now();
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->postJson('/api/v1/files', [
                 'file' => TestFile::create('a.txt', 1),
             ])->assertCreated();
@@ -125,7 +125,7 @@ class UploadFileTest extends TestCase
 
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->postJson('/api/v1/files', [
                 'file' => TestFile::create('x.txt', 1),
             ])->assertStatus(404);
@@ -135,7 +135,7 @@ class UploadFileTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->postJson('/api/v1/files', [
                 'file' => TestFile::create('a.txt', 1),
                 'visibility' => 'public',

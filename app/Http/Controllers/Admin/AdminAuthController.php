@@ -6,8 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AdminLoginRequest;
 use App\Http\Resources\Admin\AdminUserResource;
 use App\Models\User;
+use App\Services\Auth\AccountSecurity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
 /**
@@ -28,35 +30,25 @@ class AdminAuthController extends Controller
      */
     public function login(AdminLoginRequest $request): JsonResponse
     {
-        $user = User::query()->where('email', $request->input('email'))->first();
+        return DB::transaction(function () use ($request): JsonResponse {
+            $user = User::query()->where('email', $request->input('email'))->lockForUpdate()->first();
+            if (! $user || ! $user->password || ! Hash::check($request->input('password'), $user->password) || ! $user->hasRole('admin')) {
+                return $this->respondError(401, 'Invalid credentials.');
+            }
+            if (! $user->is_active) {
+                return $this->respondError(403, 'Account is inactive.');
+            }
+            $user->tokens()->where('name', 'admin-session')->delete();
+            $token = $user->createToken('admin-session', [(string) config('boilerplate.admin.token_ability', 'admin')],
+                now()->addHours((int) config('boilerplate.admin.token_ttl_hours', 8)));
+            app(AccountSecurity::class)->auditAfterCommit('admin.login', $user);
 
-        if (! $user || ! Hash::check($request->input('password'), $user->password)) {
-            return $this->respondError(401, 'Invalid credentials.');
-        }
-
-        if (! $user->is_active) {
-            return $this->respondError(403, 'Account is inactive.');
-        }
-
-        if (! $user->hasRole('admin')) {
-            return $this->respondError(401, 'Invalid credentials.');
-        }
-
-        $user->tokens()->where('name', 'admin-session')->delete();
-
-        $token = $user->createToken(
-            'admin-session',
-            ['admin'],
-            now()->addHours((int) config('boilerplate.admin.token_ttl_hours', 8)),
-        );
-
-        audit_log('admin.login', $user, ['metadata' => ['ip' => $request->ip()]]);
-
-        return $this->respondOk([
-            'access_token' => $token->plainTextToken,
-            'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
-            'user' => AdminUserResource::make($user->load('roles')),
-        ]);
+            return $this->respondOk([
+                'access_token' => $token->plainTextToken,
+                'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
+                'user' => AdminUserResource::make($user->load('roles')),
+            ]);
+        });
     }
 
     /**

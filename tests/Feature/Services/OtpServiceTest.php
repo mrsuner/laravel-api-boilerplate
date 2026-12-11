@@ -27,7 +27,7 @@ class OtpServiceTest extends TestCase
         $this->assertEquals(6, strlen($token));
         $this->assertDatabaseHas('otps', [
             'identifier' => 'test@example.com',
-            'token' => $token,
+            'token' => DatabaseDriver::digest('test@example.com', $token),
         ]);
     }
 
@@ -43,7 +43,7 @@ class OtpServiceTest extends TestCase
         $this->assertTrue($result);
         $this->assertDatabaseMissing('otps', [
             'identifier' => 'test@example.com',
-            'token' => $token,
+            'token' => DatabaseDriver::digest('test@example.com', $token),
         ]);
     }
 
@@ -103,7 +103,7 @@ class OtpServiceTest extends TestCase
         $this->assertEquals(6, strlen($token));
 
         $cacheKey = 'otp:'.hash('sha256', 'test@example.com');
-        $this->assertEquals($token, Cache::store('array')->get($cacheKey));
+        $this->assertSame(['hash' => DatabaseDriver::digest('test@example.com', $token)], Cache::store('array')->get($cacheKey));
     }
 
     public function test_cache_driver_verifies_valid_otp(): void

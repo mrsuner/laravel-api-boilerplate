@@ -76,31 +76,42 @@ curl -X POST http://localhost/api/v1/auth/app/social/github/callback \
 ### Link a Provider to an Existing Account
 
 ```bash
-# 1. Begin link flow
+# 1. Begin link flow after proving the original account credential
 curl -X POST http://localhost/api/v1/auth/app/social/github/link \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token" \
+  -H "Content-Type: application/json" \
+  -d '{ "current_password": "your-current-password" }'
 
 # 2. Complete after OAuth
 curl -X POST http://localhost/api/v1/auth/app/social/github/link/callback \
   -H "Authorization: Bearer your-token" \
   -H "Content-Type: application/json" \
-  -d '{ "code": "ABC" }'
+  -d '{ "code": "ABC", "state": "STATE_FROM_LINK_REDIRECT" }'
 ```
 
 ### Unlink
 
 ```bash
 curl -X DELETE http://localhost/api/v1/auth/app/social/github/unlink \
-  -H "Authorization: Bearer your-token"
+  -H "Authorization: Bearer your-token" \
+  -H "Content-Type: application/json" \
+  -d '{ "current_password": "your-current-password" }'
 ```
 
 ### Web (Cookie-based)
 
 Same paths under `/auth/web/social/...`. Use `credentials: 'include'` from your SPA. The callback establishes a session cookie instead of returning a token.
 
-## Auto-Linking by Email
+## Explicit linking and sensitive verification
 
-When the OAuth callback returns a user with an email that matches an existing local account, we automatically attach the social account to that user — no extra confirmation step. If you'd prefer explicit confirmation (to mitigate account takeover via OAuth provider compromise), edit `App\Http\Controllers\Api\Auth\Concerns\HandlesSocialiteAuth::findOrCreateUser`.
+Existing accounts are not auto-linked by matching email. An unlinked provider
+whose email matches an account returns `409 social_link_required`; sign in to
+that account before linking. Existing provider ID links keep normal login.
+
+Both app/web link initiation and unlink require current password or a bound
+security challenge. The link callback requires its single-use state and the
+same original login context. See [Account Security](account-security.md) for
+request fields, remaining-login-method rules and internal-account restrictions.
 
 ## Social Accounts Table
 

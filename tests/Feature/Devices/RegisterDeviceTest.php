@@ -34,7 +34,7 @@ class RegisterDeviceTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $response = $this->actingAs($user)->postJson('/api/v1/devices', $this->payload());
+        $response = $this->asTokenUser($user)->postJson('/api/v1/devices', $this->payload());
 
         $response->assertCreated()
             ->assertJsonPath('data.platform', 'ios')
@@ -52,7 +52,7 @@ class RegisterDeviceTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $response = $this->actingAs($user)->postJson('/api/v1/devices', $this->payload());
+        $response = $this->asTokenUser($user)->postJson('/api/v1/devices', $this->payload());
 
         $this->assertArrayNotHasKey('push_token', $response->json('data'));
     }
@@ -61,11 +61,11 @@ class RegisterDeviceTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)->postJson('/api/v1/devices', $this->payload([
+        $this->asTokenUser($user)->postJson('/api/v1/devices', $this->payload([
             'device_name' => 'Old name',
         ]))->assertCreated();
 
-        $this->actingAs($user)->postJson('/api/v1/devices', $this->payload([
+        $this->asTokenUser($user)->postJson('/api/v1/devices', $this->payload([
             'device_name' => 'New name',
         ]))->assertCreated();
 
@@ -81,8 +81,8 @@ class RegisterDeviceTest extends TestCase
         $first = User::factory()->create();
         $second = User::factory()->create();
 
-        $this->actingAs($first)->postJson('/api/v1/devices', $this->payload())->assertCreated();
-        $this->actingAs($second)->postJson('/api/v1/devices', $this->payload())->assertCreated();
+        $this->asTokenUser($first)->postJson('/api/v1/devices', $this->payload())->assertCreated();
+        $this->asTokenUser($second)->postJson('/api/v1/devices', $this->payload())->assertCreated();
 
         $this->assertSame(1, UserDevice::query()->where('push_token', 'token-abc-123')->count());
         $this->assertDatabaseHas('user_devices', [
@@ -96,7 +96,7 @@ class RegisterDeviceTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->postJson('/api/v1/devices', $this->payload([
                 'platform' => 'windows-phone',
                 'provider' => 'carrier-pigeon',
@@ -109,7 +109,7 @@ class RegisterDeviceTest extends TestCase
     {
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->postJson('/api/v1/devices', $this->payload(['push_token' => '']))
             ->assertStatus(422)
             ->assertJsonValidationErrors(['push_token']);
@@ -121,7 +121,7 @@ class RegisterDeviceTest extends TestCase
 
         $user = User::factory()->create();
 
-        $this->actingAs($user)
+        $this->asTokenUser($user)
             ->postJson('/api/v1/devices', $this->payload())
             ->assertStatus(404);
     }

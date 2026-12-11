@@ -7,24 +7,13 @@ use App\Services\Otp\Contracts\OtpService;
 
 class DatabaseDriver implements OtpService
 {
-    protected int $length;
-
-    protected int $expiryMinutes;
-
-    public function __construct()
-    {
-        $this->length = config('boilerplate.auth.otp_length', 6);
-        $this->expiryMinutes = config('boilerplate.auth.otp_expiry_minutes', 10);
-    }
-
     public function create(string $identifier): string
     {
-        $token = $this->generateToken();
-
-        Otp::create([
-            'identifier' => $identifier,
-            'token' => $token,
-            'expires_at' => now()->addMinutes($this->expiryMinutes),
+        $length = (int) config('boilerplate.auth.otp_length', 6);
+        $token = (string) random_int(10 ** ($length - 1), 10 ** $length - 1);
+        Otp::query()->updateOrCreate(['identifier' => $identifier, 'purpose' => 'login'], [
+            'token' => self::digest($identifier, $token),
+            'expires_at' => now()->addMinutes((int) config('boilerplate.auth.otp_expiry_minutes', 10)),
         ]);
 
         return $token;
@@ -32,30 +21,17 @@ class DatabaseDriver implements OtpService
 
     public function verify(string $identifier, string $token): bool
     {
-        $otp = Otp::where('identifier', $identifier)
-            ->where('token', $token)
-            ->where('expires_at', '>', now())
-            ->first();
-
-        if ($otp) {
-            $otp->delete();
-
-            return true;
-        }
-
-        return false;
+        return Otp::query()->where('identifier', $identifier)->where('purpose', 'login')
+            ->where('token', self::digest($identifier, $token))->where('expires_at', '>', now())->delete() === 1;
     }
 
     public function delete(string $identifier): void
     {
-        Otp::where('identifier', $identifier)->delete();
+        Otp::query()->where('identifier', $identifier)->where('purpose', 'login')->delete();
     }
 
-    protected function generateToken(): string
+    public static function digest(string $identifier, string $token): string
     {
-        $min = pow(10, $this->length - 1);
-        $max = pow(10, $this->length) - 1;
-
-        return (string) random_int($min, $max);
+        return hash_hmac('sha256', $identifier.'|'.$token, (string) config('app.key'));
     }
 }

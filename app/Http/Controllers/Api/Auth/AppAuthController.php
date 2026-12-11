@@ -12,19 +12,18 @@ use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\ResetPasswordRequest;
 use App\Mail\LoginOtp;
 use App\Models\User;
+use App\Services\Auth\AccountSecurity;
+use App\Services\Auth\AuthenticationService;
 use App\Services\Otp\Contracts\OtpService;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
-use Illuminate\Auth\Events\PasswordReset as PasswordResetEvent;
 use Illuminate\Auth\Events\Registered;
-use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 
 /**
  * @group App Authentication
@@ -33,6 +32,9 @@ use Illuminate\Validation\ValidationException;
  */
 class AppAuthController extends Controller
 {
+    public function __construct(private readonly AuthenticationService $authentication,
+        private readonly AccountSecurity $security) {}
+
     /**
      * Register
      *
@@ -59,24 +61,10 @@ class AppAuthController extends Controller
     public function register(RegisterRequest $request): JsonResponse
     {
         $this->ensurePasswordAuthEnabled();
+        $user = $this->authentication->register($request->validated());
+        $token = $user->createToken($request->input('device_name', 'api_token'))->plainTextToken;
 
-        $user = User::create([
-            'name' => $request->input('name'),
-            'email' => $request->input('email'),
-            'password' => Hash::make($request->input('password')),
-            'is_active' => true,
-        ]);
-
-        event(new Registered($user));
-
-        $deviceName = $request->input('device_name', 'api_token');
-        $token = $user->createToken($deviceName)->plainTextToken;
-
-        return $this->respondOk([
-            'access_token' => $token,
-            'token_type' => 'Bearer',
-            'user' => $user,
-        ]);
+        return $this->respondOk(['access_token' => $token, 'token_type' => 'Bearer', 'user' => $user]);
     }
 
     /**
@@ -106,35 +94,10 @@ class AppAuthController extends Controller
     public function login(LoginRequest $request): JsonResponse
     {
         $this->ensurePasswordAuthEnabled();
+        $user = $this->authentication->passwordLogin($request->input('email'), $request->input('password'), 'sanctum');
+        $token = $user->createToken($request->input('device_name', 'api_token'))->plainTextToken;
 
-        $user = User::where('email', $request->input('email'))->first();
-
-        if (! $user || ! Hash::check($request->input('password'), $user->password)) {
-            throw ValidationException::withMessages([
-                'email' => ['The provided credentials are incorrect.'],
-            ]);
-        }
-
-        if (! $user->is_active) {
-            return response()->json(['message' => 'Account is inactive.'], 403);
-        }
-
-        if (config('boilerplate.auth.email_verification.required_for_login') && ! $user->hasVerifiedEmail()) {
-            return response()->json(['message' => 'Email address has not been verified.'], 403);
-        }
-
-        $user->update(['last_login_at' => now()]);
-
-        event(new Login('sanctum', $user, false));
-
-        $deviceName = $request->input('device_name', 'api_token');
-        $token = $user->createToken($deviceName)->plainTextToken;
-
-        return $this->respondOk([
-            'access_token' => $token,
-            'token_type' => 'Bearer',
-            'user' => $user,
-        ]);
+        return $this->respondOk(['access_token' => $token, 'token_type' => 'Bearer', 'user' => $user]);
     }
 
     /**
@@ -157,10 +120,12 @@ class AppAuthController extends Controller
     public function requestOtp(OtpRequest $request, OtpService $otpService): JsonResponse
     {
         $this->ensureOtpAuthEnabled();
-
         $email = $request->input('email');
-        $token = $otpService->create($email);
+        $token = DB::transaction(function () use ($email, $otpService): string {
+            $user = User::query()->where('email', $email)->lockForUpdate()->first();
 
+            return $otpService->create($email);
+        });
         Mail::to($email)->send(new LoginOtp($token));
 
         return $this->respondOk(message: 'OTP sent to your email.');
@@ -194,54 +159,10 @@ class AppAuthController extends Controller
     public function verifyOtp(OtpVerifyRequest $request, OtpService $otpService): JsonResponse
     {
         $this->ensureOtpAuthEnabled();
+        $user = $this->authentication->otpLogin($request->input('email'), $request->input('token'), 'sanctum');
+        $token = $user->createToken($request->input('device_name', 'api_token'))->plainTextToken;
 
-        $email = $request->input('email');
-        $otpToken = $request->input('token');
-
-        if (! $otpService->verify($email, $otpToken)) {
-            throw ValidationException::withMessages([
-                'token' => ['Invalid or expired OTP.'],
-            ]);
-        }
-
-        $isNewUser = ! User::where('email', $email)->exists();
-
-        $user = User::firstOrCreate(
-            ['email' => $email],
-            [
-                'name' => explode('@', $email)[0],
-                'password' => Hash::make(Str::random(32)),
-                'is_active' => true,
-            ]
-        );
-
-        if ($isNewUser) {
-            event(new Registered($user));
-        }
-
-        if (! $user->is_active) {
-            return response()->json(['message' => 'Account is inactive.'], 403);
-        }
-
-        // Successful OTP delivery proves ownership of the email; mark the
-        // account as verified so subsequent password logins aren't blocked.
-        if (! $user->hasVerifiedEmail()) {
-            $user->markEmailAsVerified();
-            event(new Verified($user));
-        }
-
-        $user->update(['last_login_at' => now()]);
-
-        event(new Login('sanctum', $user, false));
-
-        $deviceName = $request->input('device_name', 'api_token');
-        $token = $user->createToken($deviceName)->plainTextToken;
-
-        return $this->respondOk([
-            'access_token' => $token,
-            'token_type' => 'Bearer',
-            'user' => $user,
-        ]);
+        return $this->respondOk(['access_token' => $token, 'token_type' => 'Bearer', 'user' => $user]);
     }
 
     /**
@@ -254,28 +175,19 @@ class AppAuthController extends Controller
      * @bodyParam email string required The registered email address. Example: john@example.com
      *
      * @response 200 {
-     *   "message": "Password reset link sent to your email."
+     *   "message": "If the account is eligible, a password reset link will be sent."
      * }
-     * @response 422 scenario="Email not found" {
+     * @response 422 scenario="Invalid email format" {
      *   "message": "The given data was invalid.",
-     *   "errors": {"email": ["We could not find an account with that email."]}
+     *   "errors": {"email": ["The email field must be a valid email address."]}
      * }
      */
     public function forgotPassword(ForgotPasswordRequest $request): JsonResponse
     {
         $this->ensurePasswordAuthEnabled();
+        $this->authentication->requestPasswordReset($request->input('email'));
 
-        $status = Password::sendResetLink(
-            $request->only('email')
-        );
-
-        if ($status !== Password::RESET_LINK_SENT) {
-            throw ValidationException::withMessages([
-                'email' => [__($status)],
-            ]);
-        }
-
-        return $this->respondOk(message: 'Password reset link sent to your email.');
+        return $this->respondOk(message: 'If the account is eligible, a password reset link will be sent.');
     }
 
     /**
@@ -301,25 +213,7 @@ class AppAuthController extends Controller
     public function resetPassword(ResetPasswordRequest $request): JsonResponse
     {
         $this->ensurePasswordAuthEnabled();
-
-        $status = Password::reset(
-            $request->only('email', 'password', 'password_confirmation', 'token'),
-            function (User $user, string $password) {
-                $user->forceFill([
-                    'password' => Hash::make($password),
-                ])->setRememberToken(Str::random(60));
-
-                $user->save();
-
-                event(new PasswordResetEvent($user));
-            }
-        );
-
-        if ($status !== Password::PASSWORD_RESET) {
-            throw ValidationException::withMessages([
-                'email' => [__($status)],
-            ]);
-        }
+        $this->authentication->resetPassword($request->validated());
 
         return $this->respondOk(message: 'Password has been reset successfully.');
     }
@@ -344,7 +238,9 @@ class AppAuthController extends Controller
 
         event(new Logout('sanctum', $user));
 
-        $user->currentAccessToken()->delete();
+        if ($user->currentAccessToken() instanceof PersonalAccessToken) {
+            $user->currentAccessToken()->delete();
+        }
 
         return $this->respondOk(message: 'Logged out successfully.');
     }
@@ -374,10 +270,7 @@ class AppAuthController extends Controller
     public function changePassword(ChangePasswordRequest $request): JsonResponse
     {
         $this->ensurePasswordAuthEnabled();
-
-        $request->user()->update([
-            'password' => Hash::make($request->input('password')),
-        ]);
+        $this->authentication->changePassword($request->user(), $request->input('current_password'), $request->input('password'));
 
         return $this->respondOk(message: 'Password changed successfully.');
     }

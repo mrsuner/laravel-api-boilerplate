@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\Auth\AccountSecurityController;
 use App\Http\Controllers\Api\Auth\AppAuthController;
 use App\Http\Controllers\Api\Auth\AppSocialAuthController;
 use App\Http\Controllers\Api\Auth\EmailVerificationController;
@@ -30,7 +31,7 @@ Route::prefix('auth/app')->group(function () {
     Route::post('/otp', [AppAuthController::class, 'requestOtp'])->middleware('throttle:auth-otp_issue');
     Route::post('/otp/verify', [AppAuthController::class, 'verifyOtp'])->middleware('throttle:auth-otp_verify');
     Route::post('/forgot-password', [AppAuthController::class, 'forgotPassword'])->middleware('throttle:auth-password_forgot');
-    Route::post('/reset-password', [AppAuthController::class, 'resetPassword']);
+    Route::post('/reset-password', [AppAuthController::class, 'resetPassword'])->middleware('throttle:auth-password_reset');
 
     // Social authentication routes
     Route::prefix('social')->middleware('throttle:auth-social')->group(function () {
@@ -39,15 +40,15 @@ Route::prefix('auth/app')->group(function () {
     });
 
     // Protected routes
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'account.active'])->group(function () {
         Route::post('/logout', [AppAuthController::class, 'logout']);
-        Route::post('/change-password', [AppAuthController::class, 'changePassword']);
+        Route::post('/change-password', [AppAuthController::class, 'changePassword'])->middleware('throttle:auth-password_change');
 
         // Social account management
         Route::get('/social/accounts', [AppSocialAuthController::class, 'accounts']);
-        Route::post('/social/{provider}/link', [AppSocialAuthController::class, 'link']);
+        Route::post('/social/{provider}/link', [AppSocialAuthController::class, 'link'])->middleware('throttle:auth-sensitive');
         Route::post('/social/{provider}/link/callback', [AppSocialAuthController::class, 'linkCallback']);
-        Route::delete('/social/{provider}/unlink', [AppSocialAuthController::class, 'unlink']);
+        Route::delete('/social/{provider}/unlink', [AppSocialAuthController::class, 'unlink'])->middleware('throttle:auth-sensitive');
     });
 });
 
@@ -68,7 +69,7 @@ Route::prefix('auth/web')->middleware(StartSession::class)->group(function () {
     Route::post('/otp', [WebAuthController::class, 'requestOtp'])->middleware('throttle:auth-otp_issue');
     Route::post('/otp/verify', [WebAuthController::class, 'verifyOtp'])->middleware('throttle:auth-otp_verify');
     Route::post('/forgot-password', [WebAuthController::class, 'forgotPassword'])->middleware('throttle:auth-password_forgot');
-    Route::post('/reset-password', [WebAuthController::class, 'resetPassword']);
+    Route::post('/reset-password', [WebAuthController::class, 'resetPassword'])->middleware('throttle:auth-password_reset');
 
     // Social authentication routes
     Route::prefix('social')->middleware('throttle:auth-social')->group(function () {
@@ -77,15 +78,15 @@ Route::prefix('auth/web')->middleware(StartSession::class)->group(function () {
     });
 
     // Protected routes
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'account.active'])->group(function () {
         Route::post('/logout', [WebAuthController::class, 'logout']);
-        Route::post('/change-password', [WebAuthController::class, 'changePassword']);
+        Route::post('/change-password', [WebAuthController::class, 'changePassword'])->middleware('throttle:auth-password_change');
 
         // Social account management
         Route::get('/social/accounts', [WebSocialAuthController::class, 'accounts']);
-        Route::post('/social/{provider}/link', [WebSocialAuthController::class, 'link']);
+        Route::post('/social/{provider}/link', [WebSocialAuthController::class, 'link'])->middleware('throttle:auth-sensitive');
         Route::post('/social/{provider}/link/callback', [WebSocialAuthController::class, 'linkCallback']);
-        Route::delete('/social/{provider}/unlink', [WebSocialAuthController::class, 'unlink']);
+        Route::delete('/social/{provider}/unlink', [WebSocialAuthController::class, 'unlink'])->middleware('throttle:auth-sensitive');
     });
 });
 
@@ -106,7 +107,7 @@ Route::prefix('auth/email')->group(function () {
         ->name('verification.verify');
 
     Route::post('/verification-notification', [EmailVerificationController::class, 'resend'])
-        ->middleware(['auth:sanctum', 'throttle:auth-email_verify_resend']);
+        ->middleware(['auth:sanctum', 'account.active', 'throttle:auth-email_verify_resend']);
 });
 
 /*
@@ -121,7 +122,7 @@ Route::prefix('auth/email')->group(function () {
 |
 */
 
-Route::middleware('auth:sanctum')->prefix('me')->name('me.')->group(function (): void {
+Route::middleware(['auth:sanctum', 'account.active'])->prefix('me')->name('me.')->group(function (): void {
     Route::get('/', [SharedAuthController::class, 'me'])->name('show');
     Route::get('/files', [MeFileController::class, 'index'])->name('files.index');
     Route::get('/devices', [MeDeviceController::class, 'index'])->name('devices.index');
@@ -139,7 +140,7 @@ Route::middleware('auth:sanctum')->prefix('me')->name('me.')->group(function ():
 |
 */
 
-Route::middleware('auth:sanctum')->prefix('devices')->name('devices.')->group(function (): void {
+Route::middleware(['auth:sanctum', 'account.active'])->prefix('devices')->name('devices.')->group(function (): void {
     Route::post('/', [DeviceController::class, 'store'])->name('store');
     Route::delete('/{device}', [DeviceController::class, 'destroy'])->name('destroy');
 });
@@ -161,12 +162,19 @@ Route::prefix('files')->name('files.')->group(function (): void {
     // serve both authenticated and anonymous uploads based on config without
     // re-registering at request time. Throttle limit branches on user presence.
     Route::post('/', [FileController::class, 'store'])
-        ->middleware('throttle:files-upload')
+        ->middleware(['account.active', 'throttle:files-upload'])
         ->name('store');
 
-    Route::middleware('auth:sanctum')->group(function (): void {
+    Route::middleware(['auth:sanctum', 'account.active'])->group(function (): void {
         Route::get('/{file}', [FileController::class, 'show'])->name('show');
         Route::get('/{file}/download', [FileController::class, 'download'])->name('download');
         Route::delete('/{file}', [FileController::class, 'destroy'])->name('destroy');
     });
+});
+
+Route::middleware(['auth:sanctum', 'account.active'])->prefix('auth/account')->group(function (): void {
+    Route::get('security', [AccountSecurityController::class, 'show']);
+    Route::post('security-challenges', [AccountSecurityController::class, 'challenge'])->middleware('throttle:auth-security_issue');
+    Route::post('logout-all', [AccountSecurityController::class, 'logoutAll'])->middleware('throttle:auth-sensitive');
+    Route::post('password', [AccountSecurityController::class, 'setupPassword'])->middleware('throttle:auth-sensitive');
 });

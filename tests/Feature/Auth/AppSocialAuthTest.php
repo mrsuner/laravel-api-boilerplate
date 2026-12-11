@@ -4,6 +4,7 @@ namespace Tests\Feature\Auth;
 
 use App\Models\SocialAccount;
 use App\Models\User;
+use App\Services\Auth\SecurityChallengeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
@@ -88,13 +89,14 @@ class AppSocialAuthTest extends TestCase
             ->assertJsonStructure(['data' => ['access_token', 'token_type', 'user']]);
 
         $this->assertDatabaseHas('users', ['email' => 'github@example.com']);
+        $this->assertNull(User::where('email', 'github@example.com')->firstOrFail()->password);
         $this->assertDatabaseHas('social_accounts', [
             'provider' => 'github',
             'provider_id' => '12345',
         ]);
     }
 
-    public function test_callback_links_existing_user_with_same_email(): void
+    public function test_callback_requires_explicit_link_for_existing_email(): void
     {
         $user = User::factory()->create([
             'email' => 'existing@example.com',
@@ -111,10 +113,10 @@ class AppSocialAuthTest extends TestCase
             'code' => 'test-code',
         ]);
 
-        $response->assertStatus(200);
+        $response->assertStatus(409)->assertJsonPath('error_code', 'social_link_required');
 
         $this->assertCount(1, User::all());
-        $this->assertDatabaseHas('social_accounts', [
+        $this->assertDatabaseMissing('social_accounts', [
             'user_id' => $user->id,
             'provider' => 'github',
             'provider_id' => '67890',
@@ -260,7 +262,7 @@ class AppSocialAuthTest extends TestCase
             ]));
 
         $response = $this->withHeaders(['Authorization' => "Bearer {$token}"])
-            ->postJson('/api/v1/auth/app/social/github/link');
+            ->postJson('/api/v1/auth/app/social/github/link', ['current_password' => 'password']);
 
         $response->assertStatus(200)
             ->assertJsonStructure(['data' => ['redirect_url']]);
@@ -280,6 +282,7 @@ class AppSocialAuthTest extends TestCase
         $response = $this->withHeaders(['Authorization' => "Bearer {$token}"])
             ->postJson('/api/v1/auth/app/social/github/link/callback', [
                 'code' => 'test-code',
+                'state' => $this->linkState($user, $token),
             ]);
 
         $response->assertStatus(200)
@@ -310,10 +313,11 @@ class AppSocialAuthTest extends TestCase
         $response = $this->withHeaders(['Authorization' => "Bearer {$token}"])
             ->postJson('/api/v1/auth/app/social/github/link/callback', [
                 'code' => 'test-code',
+                'state' => $this->linkState($user, $token),
             ]);
 
         $response->assertStatus(422)
-            ->assertJson(['message' => 'This social account is already linked to your account.']);
+            ->assertJson(['message' => 'This social account is already linked.']);
     }
 
     public function test_cannot_link_account_linked_to_another_user(): void
@@ -336,10 +340,11 @@ class AppSocialAuthTest extends TestCase
         $response = $this->withHeaders(['Authorization' => "Bearer {$token}"])
             ->postJson('/api/v1/auth/app/social/github/link/callback', [
                 'code' => 'test-code',
+                'state' => $this->linkState($user, $token),
             ]);
 
         $response->assertStatus(422)
-            ->assertJson(['message' => 'This social account is already linked to another user.']);
+            ->assertJson(['message' => 'This social account is already linked.']);
     }
 
     public function test_can_unlink_social_account(): void
@@ -355,7 +360,7 @@ class AppSocialAuthTest extends TestCase
         $token = $user->createToken('test')->plainTextToken;
 
         $response = $this->withHeaders(['Authorization' => "Bearer {$token}"])
-            ->deleteJson('/api/v1/auth/app/social/github/unlink');
+            ->deleteJson('/api/v1/auth/app/social/github/unlink', ['current_password' => 'password']);
 
         $response->assertStatus(200)
             ->assertJson(['message' => 'Social account unlinked successfully.']);
@@ -372,7 +377,7 @@ class AppSocialAuthTest extends TestCase
         $token = $user->createToken('test')->plainTextToken;
 
         $response = $this->withHeaders(['Authorization' => "Bearer {$token}"])
-            ->deleteJson('/api/v1/auth/app/social/github/unlink');
+            ->deleteJson('/api/v1/auth/app/social/github/unlink', ['current_password' => 'password']);
 
         $response->assertStatus(404)
             ->assertJson(['message' => 'Social account not found.']);
@@ -385,11 +390,17 @@ class AppSocialAuthTest extends TestCase
         $response = $this->getJson('/api/v1/auth/app/social/accounts');
         $response->assertStatus(401);
 
-        $response = $this->postJson('/api/v1/auth/app/social/github/link');
+        $response = $this->postJson('/api/v1/auth/app/social/github/link', ['current_password' => 'password']);
         $response->assertStatus(401);
 
-        $response = $this->deleteJson('/api/v1/auth/app/social/github/unlink');
+        $response = $this->deleteJson('/api/v1/auth/app/social/github/unlink', ['current_password' => 'password']);
         $response->assertStatus(401);
+    }
+
+    private function linkState(User $user, string $token): string
+    {
+        return app(SecurityChallengeService::class)->issueLinkState($user,
+            hash('sha256', 'token:'.explode('|', $token)[0]), 'github');
     }
 
     // === Helper Methods ===

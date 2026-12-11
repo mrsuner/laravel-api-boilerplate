@@ -6,6 +6,7 @@ Per-feature docs for the Laravel API Boilerplate. Start with the area you're tou
 
 | Doc | Covers |
 |---|---|
+| [account-security.md](account-security.md) | Session/token revocation, security challenges, password setup, explicit linking, internal-account policy and upgrade runbook |
 | [authentication.md](authentication.md) | High-level overview, dual app/web routes, password auth flows, security model |
 | [otp.md](otp.md) | Email-based one-time passwords, database vs cache driver |
 | [social-auth.md](social-auth.md) | OAuth (Google / GitHub / Facebook / Twitter), account linking |
@@ -29,6 +30,14 @@ Per-feature docs for the Laravel API Boilerplate. Start with the area you're tou
 | [notifications.md](notifications.md) | Auth event listeners (welcome / login / logout / reset) and customizing email templates |
 | [audit.md](audit.md) | Append-only audit log — `audit_log()` helper, Auditable trait, retention prune |
 | [docker.md](docker.md) | Dockerised stack — services, dev compose, multi-arch build/push, prod deploy flow |
+
+## Implementation Plans
+
+Plans describe planned work and acceptance criteria; accepted design decisions do not imply shipped behavior or implementation authorization.
+
+| Doc | Status and scope |
+|---|---|
+| [account-access-maintenance-plan.md](account-access-maintenance-plan.md) | Phase 0–1 implemented and verified; Phase 2–4 pending — email changes, minimal admin maintenance, and opt-in recovery codes; assisted recovery excluded |
 
 ## Devlog
 

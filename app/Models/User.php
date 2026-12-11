@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Enums\PushProvider;
 use App\Mail\PasswordResetLink;
 use App\Mail\VerifyEmail;
+use App\Services\Auth\AccountSecurity;
+use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -18,17 +20,22 @@ use Illuminate\Support\Facades\URL;
 use Laratrust\Contracts\LaratrustUser;
 use Laratrust\Traits\HasRolesAndPermissions;
 use Laravel\Sanctum\HasApiTokens;
+use Laravel\Sanctum\NewAccessToken;
 
 class User extends Authenticatable implements LaratrustUser, MustVerifyEmail
 {
-    /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasApiTokens, HasFactory, HasRolesAndPermissions, HasUlids, Notifiable;
+    /** @use HasFactory<UserFactory> */
+    use HasApiTokens { createToken as private createSanctumToken; }
+
+    use HasFactory, HasRolesAndPermissions, HasUlids, Notifiable;
 
     /**
      * The attributes that are mass assignable.
      *
      * @var list<string>
      */
+    protected $attributes = ['auth_version' => 0];
+
     protected $fillable = [
         'name',
         'email',
@@ -46,6 +53,7 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail
     protected $hidden = [
         'password',
         'remember_token',
+        'auth_version',
     ];
 
     /**
@@ -60,7 +68,27 @@ class User extends Authenticatable implements LaratrustUser, MustVerifyEmail
             'password' => 'hashed',
             'last_login_at' => 'datetime',
             'is_active' => 'boolean',
+            'auth_version' => 'integer',
         ];
+    }
+
+    public static function normalizeEmail(string $email): string
+    {
+        $email = trim($email);
+        $at = strrpos($email, '@');
+
+        return $at === false ? $email : substr($email, 0, $at).'@'.strtolower(substr($email, $at + 1));
+    }
+
+    public function setEmailAttribute(string $email): void
+    {
+        $this->attributes['email'] = self::normalizeEmail($email);
+    }
+
+    public function createToken($name, array $abilities = ['*'], ?\DateTimeInterface $expiresAt = null): NewAccessToken
+    {
+        return app(AccountSecurity::class)->locked($this,
+            fn (User $user) => $user->createSanctumToken($name, $abilities, $expiresAt));
     }
 
     /**
